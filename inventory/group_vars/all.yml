@@ -10,5 +10,6 @@ enable_pihole_exporter: false
 enable_transmission: false
 enable_transmission_exporter: false
 enable_monitoring_stack: false
+enable_simc: false
 
 docker_stack_dir: /opt/docker

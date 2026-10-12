@@ -1,0 +1,52 @@
+---
+- name: Check whether SimulationCraft NFS share is mounted
+  ansible.builtin.command:
+    cmd: mountpoint -q /srv/simc_win64
+  register: simc_mount_check
+  changed_when: false
+  failed_when: false
+
+- name: Configure SimulationCraft NFS storage
+  when: simc_mount_check.rc != 0
+  block:
+
+    - name: Install NFS client package
+      ansible.builtin.apt:
+        name: nfs-common
+        state: present
+      become: true
+
+    - name: Create NFS share mount point
+      ansible.builtin.file:
+        path: /srv/simc_win64
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0755"
+      become: true
+
+    - name: Create NFS share mount unit file
+      ansible.builtin.template:
+        src: srv-simc_win64.mount.j2
+        dest: /etc/systemd/system/srv-simc_win64.mount
+        owner: root
+        group: root
+        mode: "0644"
+      become: true
+
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true
+      become: true
+
+    - name: Enable NFS share mount
+      ansible.builtin.systemd:
+        name: srv-simc_win64.mount
+        enabled: true
+      become: true
+
+    - name: Start NFS share mount
+      ansible.builtin.systemd:
+        name: srv-simc_win64.mount
+        state: started
+      become: true

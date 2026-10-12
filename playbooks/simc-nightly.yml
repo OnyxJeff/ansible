@@ -1,0 +1,8 @@
+---
+- name: Maintain SimulationCraft nightly builds
+  hosts: all
+  become: true
+  
+  roles:
+      - role: simc
+        when: enable_simc | default(false)

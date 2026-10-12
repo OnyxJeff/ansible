@@ -1,0 +1,12 @@
+[Unit]
+Description=NFS Mount for SimC Win64
+After=network.target
+
+[Mount]
+What=10.100.0.15:/mnt/The_Big_One/filebrowser/simc_win64
+Where=/srv/simc_win64
+Type=nfs
+Options=_netdev,auto,hard,intr,noatime
+
+[Install]
+WantedBy=multi-user.target

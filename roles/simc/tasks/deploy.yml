@@ -1,0 +1,159 @@
+---
+- name: Retrieve SimulationCraft nightly directory listing
+  ansible.builtin.uri:
+    url: "{{ simc_remote_url }}/"
+    method: GET
+    return_content: true
+    status_code: 200
+  register: simc_directory
+
+- name: Extract Windows 64-bit builds
+  ansible.builtin.set_fact:
+    simc_remote_files: >-
+      {{
+        simc_directory.content
+        | regex_findall('href="([^"]*win64[^"]*\.7z)"')
+      }}
+
+- name: Verify SimulationCraft builds were found
+  ansible.builtin.assert:
+    that:
+      - simc_remote_files | length > 0
+    fail_msg: >
+      No win64 .7z SimulationCraft builds were found at
+      {{ simc_remote_url }}/
+
+- name: Get metadata for each SimulationCraft build
+  ansible.builtin.uri:
+    url: "{{ simc_remote_url }}/{{ item }}"
+    method: HEAD
+    return_content: false
+    status_code: 200
+  loop: "{{ simc_remote_files }}"
+  loop_control:
+    label: "{{ item }}"
+  register: simc_remote_metadata
+
+- name: Build SimulationCraft metadata list
+  ansible.builtin.set_fact:
+    simc_builds: >-
+      {{
+        simc_builds | default([]) +
+        [{
+          'file': item.item,
+          'basename': item.item | basename,
+          'last_modified': item.last_modified,
+          'last_modified_dt': item.last_modified
+            | to_datetime('%a, %d %b %Y %H:%M:%S %Z')
+        }]
+      }}
+  loop: "{{ simc_remote_metadata.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when:
+    - item.status == 200
+    - item.last_modified is defined
+
+- name: Sort builds by Last-Modified
+  ansible.builtin.set_fact:
+    simc_sorted_builds: >-
+      {{
+        simc_builds
+        | sort(attribute='last_modified_dt', reverse=true)
+      }}
+
+- name: Select newest SimulationCraft builds
+  ansible.builtin.set_fact:
+    simc_newest_builds: "{{ simc_sorted_builds[:simc_keep_count] }}"
+
+- name: Verify enough SimulationCraft builds were identified
+  ansible.builtin.assert:
+    that:
+      - simc_newest_builds | length == simc_keep_count
+    fail_msg: >
+      Only {{ simc_newest_builds | length }} valid SimulationCraft builds
+      were identified, but {{ simc_keep_count }} were required.
+      Refusing to continue to cleanup.
+
+- name: Build list of newest filenames
+  ansible.builtin.set_fact:
+    simc_newest_filenames: >-
+      {{
+        simc_newest_builds
+        | map(attribute='basename')
+        | list
+      }}
+
+- name: Display SimulationCraft builds being retained
+  ansible.builtin.debug:
+    msg: >-
+      SimulationCraft builds being retained:
+      {{
+        simc_newest_builds
+        | map(attribute='basename')
+        | list
+      }}
+
+- name: Find existing SimulationCraft builds
+  ansible.builtin.find:
+    paths: "{{ simc_local_path }}"
+    patterns:
+      - "*.7z"
+    file_type: file
+  register: simc_local_files
+
+- name: Download missing SimulationCraft builds
+  ansible.builtin.command:
+    cmd: >
+      rclone copyurl
+      "{{ simc_remote_url }}/{{ item.file }}"
+      "{{ simc_local_path }}/{{ item.basename }}"
+  args:
+    creates: "{{ simc_local_path }}/{{ item.basename }}"
+  loop: "{{ simc_newest_builds }}"
+  loop_control:
+    label: "{{ item.basename }}"
+  register: simc_downloads
+
+- name: Notify Discord about downloaded builds
+  ansible.builtin.uri:
+    url: "{{ simc_discord_webhook }}"
+    method: POST
+    body_format: json
+    body:
+      content: "🚀 New SimulationCraft nightly downloaded in SimC LXC: {{ item.item.basename }}"
+    status_code:
+      - 200
+      - 204
+  loop: "{{ simc_downloads.results }}"
+  loop_control:
+    label: "{{ item.item.basename }}"
+  when:
+    - item.changed
+
+- name: Remove old SimulationCraft builds
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ simc_local_files.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  when:
+    - (item.path | basename) not in simc_newest_filenames
+  register: simc_removals
+
+- name: Notify Discord about removed builds
+  ansible.builtin.uri:
+    url: "{{ simc_discord_webhook }}"
+    method: POST
+    body_format: json
+    body:
+      content: "🗑️ Removed old SimulationCraft build: {{ item.item.path | basename }}"
+    status_code:
+      - 200
+      - 204
+  loop: "{{ simc_removals.results }}"
+  loop_control:
+    label: "{{ item.item.path | basename }}"
+  when:
+    - item.changed
