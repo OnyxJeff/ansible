@@ -116,12 +116,13 @@
   register: simc_downloads
 
 - name: Notify Discord about downloaded builds
+  no_log: true
   ansible.builtin.uri:
     url: "{{ simc_discord_webhook }}"
     method: POST
     body_format: json
     body:
-      content: "🚀 New SimulationCraft nightly downloaded in SimC LXC: {{ item.item.basename }}"
+      content: "🚀 New SimulationCraft nightly downloaded: {{ item.item.basename }}"
     status_code:
       - 200
       - 204
@@ -143,6 +144,7 @@
   register: simc_removals
 
 - name: Notify Discord about removed builds
+  no_log: true
   ansible.builtin.uri:
     url: "{{ simc_discord_webhook }}"
     method: POST

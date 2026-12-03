@@ -5,8 +5,7 @@ simc_remote_url: "http://downloads.simulationcraft.org/nightly"
 # Local directory where builds are stored
 simc_local_path: "/srv/simc_win64"
 
-# Store this in Ansible Vault rather than committing it to Git.
-simc_discord_webhook: "https://discord.com/api/webhooks/1475621885923295384/gQnOpgPAG51q-oTfWrnCuANw58jMUD7ci2J6GabFx9Jyey7vRjPRuubQy0MU1TlD15gt"
+# Discord webhook is supplied through encrypted host variables.
 
 # Number of nightly builds to retain
 simc_keep_count: 3
