@@ -73,7 +73,7 @@
       job: >
         cd {{ nebula_sync_dir }} &&
         flock -n /tmp/nebula-sync.lock sh -c '
-        printf "\n===== %s =====\n" "$(date)" >> /home/{{ nebula_sync_user }}/logs/nebula-sync.log &&
+        printf "\n===== \%s =====\n" "$(date)" >> /home/{{ nebula_sync_user }}/logs/nebula-sync.log &&
         docker compose run --rm nebula-sync >> /home/{{ nebula_sync_user }}/logs/nebula-sync.log 2>&1
         '
 
