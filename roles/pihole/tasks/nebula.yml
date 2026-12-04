@@ -27,13 +27,21 @@
   ansible.builtin.template:
     src: nebula.env.j2
     dest: "{{ nebula_sync_dir }}/.env"
-    mode: "0644"
+    owner: "{{ nebula_sync_user }}"
+    group: "{{ nebula_sync_user }}"
+    mode: "0600"
+  no_log: true
+  diff: false
 
 - name: Copy daily.env files
   ansible.builtin.template:
     src: nebula_daily.env.j2
     dest: "{{ nebula_sync_dir }}/daily/.env"
-    mode: "0644"
+    owner: "{{ nebula_sync_user }}"
+    group: "{{ nebula_sync_user }}"
+    mode: "0600"
+  no_log: true
+  diff: false
 
 ###########################################################
 # Create log directory

@@ -1,3 +1,8 @@
+# Retired from production DNS infrastructure on 2026-12-04.
+# Retained in inventory for future repurposing.
+enable_keepalived: false
+enable_pihole: false
+enable_pihole_exporter: false
 keepalived_instance: VI_VANIR
 keepalived_state: MASTER
 keepalived_virtual_router_id: 52
