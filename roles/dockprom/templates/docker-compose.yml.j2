@@ -43,6 +43,9 @@ services:
       - '--path.rootfs=/rootfs'
       - '--path.sysfs=/host/sys'
       - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+{% if enable_keepalived | default(false) %}
+      - '--collector.textfile.directory=/rootfs/var/lib/node_exporter/textfile_collector'
+{% endif %}
     restart: unless-stopped
     ports:
       - "9100:9100"
