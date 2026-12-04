@@ -81,9 +81,16 @@
       minute: "0"
       hour: "8"
       job: >
+        umask 077;
+        {
+        echo "===== $(date -Is) =====";
         cd {{ nebula_sync_dir }}/daily &&
-        flock -n /tmp/nebula-sync.lock
-        docker compose run --rm nebula-sync
+        flock -w 120 -E 75 /tmp/nebula-sync.lock
+        docker compose run --rm nebula-sync;
+        rc=$?;
+        echo "Daily report exit status: $rc";
+        exit "$rc";
+        } >> /home/{{ nebula_sync_user }}/logs/nebula-sync-daily.log 2>&1
 
     - name: "Nebula Sync - monthly log backup"
       minute: "50"
