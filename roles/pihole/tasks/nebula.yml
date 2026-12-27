@@ -1,117 +1,20 @@
 ---
-###########################################################
-# Docker stack: nebula-sync
-###########################################################
+# Existing native Pi-hole installations are not managed by this task.
+# Apply only through the standalone playbook, with explicit authorization.
+- name: Leave existing Nebula Sync deployment untouched unless explicitly requested
+  ansible.builtin.debug:
+    msg: "Nebula Sync is managed separately; no deployment changes requested."
+  when: not (nebula_sync_apply | default(false) | bool)
 
-- name: Ensure Docker Compose plugin is installed
-  ansible.builtin.apt:
-    name: docker-compose-plugin
-    state: present
-    update_cache: true
+- name: Reconcile the commissioned Nebula Sync deployment
+  ansible.builtin.include_tasks: nebula_reconcile.yml
+  when:
+    - nebula_sync_apply | default(false) | bool
+    - nebula_sync_standalone | default(false) | bool
 
-###########################################################
-# Deploy nebula-sync stack files
-###########################################################
-
-- name: Copy nebula-sync stack to host
-  ansible.builtin.synchronize:
-    src: nebula-sync/
-    dest: "{{ nebula_sync_dir }}/"
-    recursive: true
-
-###########################################################
-# Copy .env file
-###########################################################
-
-- name: Copy nebula.env files
-  ansible.builtin.template:
-    src: nebula.env.j2
-    dest: "{{ nebula_sync_dir }}/.env"
-    owner: "{{ nebula_sync_user }}"
-    group: "{{ nebula_sync_user }}"
-    mode: "0600"
-  no_log: true
-  diff: false
-
-- name: Copy daily.env files
-  ansible.builtin.template:
-    src: nebula_daily.env.j2
-    dest: "{{ nebula_sync_dir }}/daily/.env"
-    owner: "{{ nebula_sync_user }}"
-    group: "{{ nebula_sync_user }}"
-    mode: "0600"
-  no_log: true
-  diff: false
-
-###########################################################
-# Create log directory
-###########################################################
-
-- name: Create log directories
-  become: true
-  ansible.builtin.file:
-    path: "{{ ansible_user_dir }}/{{ item }}"
-    state: directory
-    owner: "{{ nebula_sync_user }}"
-    group: "{{ nebula_sync_user }}"
-    mode: "0755"
-  loop:
-    - logs
-    - backup_logs
-
-###########################################################
-# Configure Nebula Sync cron jobs
-###########################################################
-
-- name: Configure Nebula Sync cron jobs
-  become: true
-  ansible.builtin.cron:
-    name: "{{ item.name }}"
-    minute: "{{ item.minute }}"
-    hour: "{{ item.hour }}"
-    day: "{{ item.day | default('*') }}"
-    month: "{{ item.month | default('*') }}"
-    weekday: "{{ item.weekday | default('*') }}"
-    user: "{{ nebula_sync_user }}"
-    job: "{{ item.job }}"
-  loop:
-    - name: "Nebula Sync - every 30 minutes"
-      minute: "*/30"
-      hour: "*"
-      job: >
-        cd {{ nebula_sync_dir }} &&
-        flock -n /tmp/nebula-sync.lock sh -c '
-        printf "\n===== \%s =====\n" "$(date)" >> /home/{{ nebula_sync_user }}/logs/nebula-sync.log &&
-        docker compose run --rm nebula-sync >> /home/{{ nebula_sync_user }}/logs/nebula-sync.log 2>&1
-        '
-
-    - name: "Nebula Sync - daily Discord report"
-      minute: "0"
-      hour: "8"
-      job: >
-        umask 077;
-        {
-        echo "===== $(date -Is) =====";
-        cd {{ nebula_sync_dir }}/daily &&
-        flock -w 120 -E 75 /tmp/nebula-sync.lock
-        docker compose run --rm nebula-sync;
-        rc=$?;
-        echo "Daily report exit status: $rc";
-        exit "$rc";
-        } >> /home/{{ nebula_sync_user }}/logs/nebula-sync-daily.log 2>&1
-
-    - name: "Nebula Sync - monthly log backup"
-      minute: "50"
-      hour: "0"
-      day: "1"
-      job: >
-        /bin/bash -c 'cp
-        /home/{{ nebula_sync_user }}/logs/nebula-sync.log
-        /home/{{ nebula_sync_user }}/backup_logs/nebula-sync-$(date +\%Y\%m\%d).log'
-
-    - name: "Nebula Sync - clear monthly log"
-      minute: "51"
-      hour: "0"
-      day: "1"
-      job: >
-        rm -f /home/{{ nebula_sync_user }}/logs/nebula-sync.log
+- name: Reject accidental deployment from the full Pi-hole role
+  ansible.builtin.fail:
+    msg: "Use playbooks/maintenance/nebula-sync.yml instead of the complete Pi-hole role."
+  when:
+    - nebula_sync_apply | default(false) | bool
+    - not (nebula_sync_standalone | default(false) | bool)

@@ -1,0 +1,6 @@
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=""
+
+*/30 * * * * root /usr/bin/python3 /opt/docker/nebula-sync-wp01/routine/routine.py sync >> /opt/docker/nebula-sync-wp01/routine/cron.log 2>&1
+0 8 * * * root /usr/bin/python3 /opt/docker/nebula-sync-wp01/routine/routine.py daily >> /opt/docker/nebula-sync-wp01/routine/cron.log 2>&1

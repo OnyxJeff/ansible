@@ -1,0 +1,12 @@
+---
+- name: Reconcile the MNT-020 Nebula Sync deployment on Odin
+  hosts: svr-odin
+  become: true
+  gather_facts: false
+  vars:
+    nebula_sync_standalone: true
+  tasks:
+    - name: Run only the Nebula Sync task from the Pi-hole role
+      ansible.builtin.include_role:
+        name: pihole
+        tasks_from: nebula.yml

@@ -1,7 +1,22 @@
 ---
 services:
   nebula-sync:
-    image: ghcr.io/lovelaze/nebula-sync:latest
-
+    image: ghcr.io/lovelaze/nebula-sync@sha256:951576b448c08df16cc6b46f90cc3b40c44e10dfb56e431dfd0f1ead7d435724
+    pull_policy: never
+    restart: "no"
+    network_mode: host
+    user: "1001:1001"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     env_file:
-      - .env
+      - dns.env
+    environment:
+      SSL_CERT_FILE: /run/nebula-trust/ca-bundle.pem
+      SSL_CERT_DIR: /run/nebula-trust/empty-ca-dir
+    volumes:
+      - ./primary.secret:/run/secrets/primary:ro
+      - ./replica.secret:/run/secrets/replica:ro
+      - ./ca-bundle.pem:/run/nebula-trust/ca-bundle.pem:ro
+      - ./empty-ca-dir:/run/nebula-trust/empty-ca-dir:ro

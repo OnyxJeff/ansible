@@ -1,0 +1,146 @@
+---
+- name: Assert exact approved source and target topology
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname == 'svr-odin'
+      - enable_nebula_sync | default(false) | bool
+      - hostvars['svr-odin'].ansible_host | string == '10.100.0.11'
+      - hostvars['svc-pihole'].ansible_host | string == '10.100.0.29'
+      - hostvars['hml-pihole'].ansible_host | string == '10.100.0.28'
+    fail_msg: "Unexpected MNT-020 deployment topology; stop."
+
+- name: Explain check-mode limitations
+  ansible.builtin.debug:
+    msg: "Check mode validates the inventory boundary only; live staging and reconciliation are skipped."
+  when: ansible_check_mode
+
+- name: Stage and reconcile approved artifacts
+  when: not ansible_check_mode
+  block:
+    - name: Create private temporary staging directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: mnt020-ansible-
+      register: nebula_sync_stage
+      changed_when: false
+
+    - name: Create staging directories
+      ansible.builtin.file:
+        path: "{{ nebula_sync_stage.path }}/{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop:
+        - reinstatement
+        - reinstatement-hml
+        - routine
+      changed_when: false
+
+    - name: Create candidate-local empty CA directories
+      ansible.builtin.file:
+        path: "{{ nebula_sync_stage.path }}/{{ item }}/empty-ca-dir"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - reinstatement
+        - reinstatement-hml
+      changed_when: false
+
+    - name: Stage the official image Compose definition for each replica
+      ansible.builtin.copy:
+        src: nebula-sync/docker-compose.yml
+        dest: "{{ nebula_sync_stage.path }}/{{ item }}/docker-compose.yml"
+        owner: root
+        group: root
+        mode: "0600"
+      loop:
+        - reinstatement
+        - reinstatement-hml
+      changed_when: false
+
+    - name: Stage DNS-only worker configuration
+      ansible.builtin.template:
+        src: nebula.env.j2
+        dest: "{{ nebula_sync_stage.path }}/{{ item }}/dns.env"
+        owner: root
+        group: root
+        mode: "0600"
+      loop:
+        - reinstatement
+        - reinstatement-hml
+      changed_when: false
+
+    - name: Stage source and replica credentials from existing Vault variables
+      ansible.builtin.copy:
+        content: "https://{{ item.ip }}:8443|{{ item.password }}"
+        dest: "{{ nebula_sync_stage.path }}/{{ item.directory }}/{{ item.role }}.secret"
+        owner: "1001"
+        group: "1001"
+        mode: "0400"
+      loop:
+        - { directory: reinstatement, role: primary, ip: "10.100.0.11", password: "{{ nebula_sync_odin_password | default(pihole_web_password) }}" }
+        - { directory: reinstatement, role: replica, ip: "10.100.0.29", password: "{{ nebula_sync_svc_password | default(pihole_web_password) }}" }
+        - { directory: reinstatement-hml, role: primary, ip: "10.100.0.11", password: "{{ nebula_sync_odin_password | default(pihole_web_password) }}" }
+        - { directory: reinstatement-hml, role: replica, ip: "10.100.0.28", password: "{{ nebula_sync_hml_password | default(pihole_web_password) }}" }
+      no_log: true
+      diff: false
+      changed_when: false
+
+    - name: Stage public CA bundles for each independent worker
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.file', role_path + '/files/nebula-sync/trust/odin-ca.pem', rstrip=false) | trim }}\n{{ lookup('ansible.builtin.file', role_path + '/files/nebula-sync/trust/' + item.ca + '-ca.pem', rstrip=false) | trim }}\n"
+        dest: "{{ nebula_sync_stage.path }}/{{ item.directory }}/ca-bundle.pem"
+        owner: root
+        group: root
+        mode: "0444"
+      loop:
+        - { directory: reinstatement, ca: svc }
+        - { directory: reinstatement-hml, ca: hml }
+      changed_when: false
+
+    - name: Stage the accepted routine and existing schedule
+      ansible.builtin.copy:
+        src: "nebula-sync/{{ item.source }}"
+        dest: "{{ nebula_sync_stage.path }}/{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - { source: routine.py, dest: routine/routine.py, mode: "0700" }
+        - { source: mnt020-nebula-sync.cron, dest: mnt020-nebula-sync.cron, mode: "0644" }
+        - { source: reconcile.py, dest: reconcile.py, mode: "0700" }
+      changed_when: false
+
+    - name: Stage existing Discord credentials separately from worker configuration
+      ansible.builtin.copy:
+        content: "{{ {'success': nebula_sync_discord_success_url | default(discord_webhook_url), 'failure': nebula_sync_discord_failure_url | default(discord_webhook_url)} | to_nice_json }}\n"
+        dest: "{{ nebula_sync_stage.path }}/routine/webhooks.json"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      diff: false
+      changed_when: false
+
+    - name: Reconcile files under the existing shared lock
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - "{{ nebula_sync_stage.path }}/reconcile.py"
+          - "{{ nebula_sync_stage.path }}"
+      register: nebula_sync_reconcile
+      changed_when: "'RECONCILE=CHANGED' in nebula_sync_reconcile.stdout"
+
+  always:
+    - name: Remove only this run's temporary staging directory
+      ansible.builtin.file:
+        path: "{{ nebula_sync_stage.path }}"
+        state: absent
+      when:
+        - nebula_sync_stage is defined
+        - nebula_sync_stage.path is defined
+      no_log: true
+      changed_when: false
