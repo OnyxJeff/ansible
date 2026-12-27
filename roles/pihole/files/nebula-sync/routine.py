@@ -455,7 +455,9 @@ def daily_report():
         "✅ Nebula Sync — Daily Status\n"
         "Odin synchronization checks successful.\n"
         + details
-        + "\nLast completed check: " + latest["timestamp"]
+        + "\nLast completed check: " + datetime.datetime.fromisoformat(
+            latest["timestamp"]
+        ).astimezone().strftime("%Y-%m-%d %H:%M")
     )
 
     if not delivered:
