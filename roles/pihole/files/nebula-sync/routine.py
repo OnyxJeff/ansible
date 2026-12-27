@@ -10,6 +10,8 @@ import ssl
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -59,13 +61,30 @@ def notify(kind, message):
             (WORK / "webhooks.json").read_text()
         )[kind]
 
+        # Require a Discord message response instead of an unconfirmed 204.
+        parsed = urllib.parse.urlsplit(url)
+        require(parsed.scheme == "https" and
+                parsed.hostname in ("discord.com", "discordapp.com") and
+                not parsed.username and not parsed.password,
+                "Unexpected Discord webhook endpoint")
+        query = [(key, value) for key, value in
+                 urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+                 if key != "wait"]
+        query.append(("wait", "true"))
+        url = urllib.parse.urlunsplit(parsed._replace(
+            query=urllib.parse.urlencode(query)
+        ))
+
         request = urllib.request.Request(
             url,
             data=json.dumps({
                 "content": message,
                 "allowed_mentions": {"parse": []}
             }).encode(),
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": "OnyxNet-NebulaSync/1.0"
+            },
             method="POST"
         )
 
@@ -75,13 +94,19 @@ def notify(kind, message):
         )
 
         with opener.open(request, timeout=10) as response:
-            require(200 <= response.status < 300,
-                    "Discord delivery failed")
+            require(response.status == 200, "Discord delivery not confirmed")
+            message_id = json.load(response).get("id")
+            require(isinstance(message_id, str) and message_id.isdigit(),
+                    "Discord message identity missing")
 
         log(f"DISCORD_{kind.upper()}=DELIVERED")
 
-    except Exception:
-        log(f"DISCORD_{kind.upper()}=DELIVERY_FAILED")
+    except urllib.error.HTTPError as exc:
+        log(f"DISCORD_{kind.upper()}=DELIVERY_FAILED HTTP_STATUS={exc.code}")
+        return False
+
+    except Exception as exc:
+        log(f"DISCORD_{kind.upper()}=DELIVERY_FAILED ERROR_CLASS={type(exc).__name__}")
         return False
 
     return True
@@ -389,6 +414,20 @@ def synchronize():
     return 0 if result["status"] == "SUCCESS" else 1
 
 def daily():
+    # Serialize reporting without contending with the synchronization lock.
+    fd = os.open(WORK / "daily-report.lock",
+                 os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            log("Daily report already in progress")
+            return 1
+        return daily_report()
+    finally:
+        os.close(fd)
+
+def daily_report():
     today = datetime.datetime.now().astimezone().date().isoformat()
     receipt = WORK / ("daily-" + today + ".receipt")
 
@@ -406,8 +445,6 @@ def daily():
         log("Daily success report suppressed: unhealthy or stale status")
         return 1
 
-    receipt.touch(exist_ok=False)
-
     details = "\n".join(
         f"{name}: {status}"
         for name, status in latest["targets"].items()
@@ -421,7 +458,11 @@ def daily():
         + "\nLast completed check: " + latest["timestamp"]
     )
 
-    return 0 if delivered else 1
+    if not delivered:
+        return 1
+
+    receipt.touch(exist_ok=False)
+    return 0
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:

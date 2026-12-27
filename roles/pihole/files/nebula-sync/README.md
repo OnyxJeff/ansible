@@ -95,9 +95,10 @@ including the network mode and trust mount destinations, without printing
 credentials. Do not treat local patch validation as ARM64 runtime testing.
 
 The routine is preserved rather than rewritten; it checks the accepted leaf
-pins and minimum record counts, and its existing daily receipt is created
-before attempting delivery. A failed daily delivery is therefore not retried
-automatically the same day. Certificate expiry/renewal and pin updates need
+pins and minimum record counts, and Discord reports use an identified HTTP client and require a confirmed message
+response. The daily receipt is created only after confirmed delivery, under a
+report-only lock. A failed report can be retried explicitly; no automatic
+additional daily invocation is scheduled. Certificate expiry/renewal and pin updates need
 separate maintenance; this role does not generate or activate certificates.
 The previous constrained worker redirect risk remains accepted as documented.
 This is not a bare-metal bootstrap, production restore test or authority to
